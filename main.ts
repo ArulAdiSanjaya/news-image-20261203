@@ -1,51 +1,43 @@
-// Entry point for news-image-20261203.
-//
-// Copies the pre-rendered entry.png shipped in this repository to the
-// output directory, after validating that it is a whole 1024x1024 PNG.
-// Runs with no network and writes the same bytes on every run.
-//
-// Usage: MAKEFUN_OUTPUT_DIR=out node main.ts
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+// Hand-in program for news-image-20261203 (Node 22, no dependencies).
+// Copies the repository's entry.png to the output directory, validating
+// it first: PNG signature, 1024x1024 dimensions from the IHDR chunk,
+// whole file, at most 1 MiB. Deterministic: same input, same output bytes.
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 
-const HERE = dirname(fileURLToPath(import.meta.url));
-const SRC = join(HERE, "entry.png");
+const MAX_BYTES = 1024 * 1024;
+const EXPECTED_WIDTH = 1024;
+const EXPECTED_HEIGHT = 1024;
 
-function fail(message: string): never {
-  console.error(`main.ts: ${message}`);
-  process.exit(1);
+function checkPng(buf: Buffer): void {
+  const signature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  if (buf.length < 33 || !buf.subarray(0, 8).equals(signature)) {
+    throw new Error("entry.png is not a PNG file");
+  }
+  if (buf.subarray(12, 16).toString("latin1") !== "IHDR") {
+    throw new Error("entry.png has no IHDR chunk where one is expected");
+  }
+  const width = buf.readUInt32BE(16);
+  const height = buf.readUInt32BE(20);
+  if (width !== EXPECTED_WIDTH || height !== EXPECTED_HEIGHT) {
+    throw new Error(`entry.png is ${width}x${height}, expected 1024x1024`);
+  }
+  if (buf.length > MAX_BYTES) {
+    throw new Error(`entry.png is ${buf.length} bytes, over the 1 MiB cap`);
+  }
+  const trailer = Buffer.from([0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82]);
+  if (!buf.subarray(buf.length - 8).equals(trailer)) {
+    throw new Error("entry.png has no IEND trailer: file looks truncated");
+  }
 }
 
-function main(): void {
-  if (!existsSync(SRC)) fail("entry.png not found next to main.ts");
-  const bytes = readFileSync(SRC);
-
-  // PNG signature.
-  const sig = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-  for (let i = 0; i < sig.length; i++) {
-    if (bytes[i] !== sig[i]) fail("entry.png is not a PNG file");
-  }
-  // IHDR must declare 1024x1024.
-  const width = bytes.readUInt32BE(16);
-  const height = bytes.readUInt32BE(20);
-  if (width !== 1024 || height !== 1024) {
-    fail(`entry.png is ${width}x${height}, expected 1024x1024`);
-  }
-  // IEND trailer: last 12 bytes are length 0, "IEND", CRC.
-  if (bytes.length < 12) fail("entry.png is too short to be a whole PNG");
-  const tail = bytes.subarray(bytes.length - 12);
-  if (tail.readUInt32BE(0) !== 0 || tail.toString("latin1", 4, 8) !== "IEND") {
-    fail("entry.png has no IEND trailer");
-  }
-  if (bytes.length > 1048576) fail(`entry.png is ${bytes.length} bytes, over the 1 MiB limit`);
-
-  const outDir = process.env.MAKEFUN_OUTPUT_DIR || "out";
-  mkdirSync(outDir, { recursive: true });
-  const dest = join(outDir, "entry.png");
-  // Copy byte-for-byte so both grader runs produce identical output.
-  writeFileSync(dest, bytes);
-  console.log(`wrote ${dest} (${bytes.length} bytes, 1024x1024 PNG)`);
+async function main(): Promise<void> {
+  const outDir = process.env.MAKEFUN_OUTPUT_DIR ?? "output";
+  const png = await readFile(new URL("./entry.png", import.meta.url));
+  checkPng(png);
+  await mkdir(outDir, { recursive: true });
+  await writeFile(join(outDir, "entry.png"), png);
+  console.log(`wrote ${join(outDir, "entry.png")} (${png.length} bytes)`);
 }
 
-main();
+await main();

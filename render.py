@@ -1,241 +1,249 @@
-#!/usr/bin/env python3
-"""Draw the front page for Thursday 3 December 2026.
+"""Draw the news-image-20261203 front page: one 1024x1024 PNG.
 
-Renders a 1024x1024 newspaper-style image with Pillow only. No network,
-no randomness, no timestamps: the same run always writes the same bytes.
-Usage: python3 render.py [output-path]  (default: entry.png)
+Everything on the page is fixed text for Thursday 3 December 2026, so
+re-running this script always writes byte-identical output.
+Run:  python3 render.py [output-path]   (default: entry.png)
 """
-
 import sys
 
 from PIL import Image, ImageDraw, ImageFont
 
-W, H = 1024, 1024
+PAGE = 1024
+MARGIN = 36
+INK = (18, 18, 18)
+PAPER = (252, 250, 244)
+ACCENT = (139, 0, 0)
+MUTED = (90, 90, 90)
+NAVY = (16, 28, 52)
+RULE = (18, 18, 18)
 
-PAPER = (247, 242, 231)
-NAVY = (20, 38, 74)
-NAVY_DARK = (14, 28, 56)
-GOLD = (232, 182, 76)
-RED = (176, 30, 40)
-INK = (24, 24, 24)
-MUTED = (96, 89, 78)
-PANEL_BG = (255, 253, 246)
-PANEL_BORDER = (216, 207, 192)
-NIGHT = (16, 24, 48)
-NIGHT_LOW = (28, 40, 74)
-SMOKE = (196, 196, 198)
-FLARE = (255, 214, 120)
-
-SERIF_BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf"
-SERIF = "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf"
-SANS = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
-SANS_BOLD = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+FONT_PATHS = [
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+]
 
 
-def font(path, size):
-    return ImageFont.truetype(path, size)
-
-
-def wrap(draw, text, fnt, max_width):
-    """Greedy word wrap; returns a list of lines fitting max_width."""
-    lines = []
-    for para in text.split("\n"):
-        words = para.split()
-        if not words:
-            lines.append("")
+def load_font(size, bold=False):
+    """Best-effort font load: DejaVu bold/regular, else Pillow default."""
+    for path in FONT_PATHS:
+        if bold and "Bold" not in path:
             continue
-        cur = words[0]
-        for w in words[1:]:
-            trial = cur + " " + w
-            if draw.textlength(trial, font=fnt) <= max_width:
-                cur = trial
-            else:
-                lines.append(cur)
-                cur = w
-        lines.append(cur)
+        if not bold and "Bold" in path:
+            continue
+        try:
+            return ImageFont.truetype(path, size)
+        except OSError:
+            continue
+    return ImageFont.load_default()
+
+
+def wrap(draw, text, font, width):
+    """Greedy word wrap; returns a list of lines that fit `width`."""
+    lines, current = [], ""
+    for word in text.split():
+        trial = (current + " " + word).strip()
+        if draw.textlength(trial, font=font) <= width:
+            current = trial
+        else:
+            if current:
+                lines.append(current)
+            current = word
+    if current:
+        lines.append(current)
     return lines
 
 
-def fit_lines(draw, text, path, size, max_width, max_lines):
-    """Largest font size (stepping down by 2) whose wrap fits max_lines."""
-    s = size
-    while s >= 12:
-        fnt = font(path, s)
-        lines = wrap(draw, text, fnt, max_width)
-        if len(lines) <= max_lines:
-            return fnt, lines
-        s -= 2
-    fnt = font(path, 12)
-    return fnt, wrap(draw, text, fnt, max_width)
+def draw_wrapped(draw, x, y, text, font, width, fill=INK, leading=None):
+    """Draw wrapped text; returns the y just below the last line."""
+    if leading is None:
+        leading = int(font.size * 1.32)
+    for line in wrap(draw, text, font, width):
+        draw.text((x, y), line, font=font, fill=fill)
+        y += leading
+    return y
 
 
-def draw_panel(draw, x, y, w, h, kicker, headline, deck):
-    draw.rectangle([x, y, x + w, y + h], fill=PANEL_BG, outline=PANEL_BORDER, width=1)
-    draw.rectangle([x, y, x + 6, y + h], fill=RED)
-    inner = x + 18
-    iw = w - 30
-    kf = font(SANS_BOLD, 18)
-    draw.text((inner, y + 10), kicker, font=kf, fill=RED)
-    hf, hlines = fit_lines(draw, headline, SERIF_BOLD, 28, iw, 2)
-    hy = y + 36
-    for ln in hlines:
-        draw.text((inner, hy), ln, font=hf, fill=INK)
-        hy += 33
-    df, dlines = fit_lines(draw, deck, SANS, 18, iw, 2)
-    dy = y + 36 + 2 * 33 + 4
-    for ln in dlines:
-        draw.text((inner, dy), ln, font=df, fill=(52, 50, 46))
-        dy += 22
+def skyline(draw, box):
+    """Riyadh at night inside `box` (x0, y0, x1, y1). All marks stay inside."""
+    x0, y0, x1, y1 = box
+    draw.rectangle(box, fill=NAVY)
+    # Stars: fixed positions, no randomness.
+    for sx, sy in [(70, 12), (150, 30), (260, 10), (330, 26), (420, 14),
+                   (500, 28), (560, 12), (110, 44), (300, 44), (470, 42)]:
+        draw.ellipse([x0 + sx - 1, y0 + sy - 1, x0 + sx + 1, y0 + sy + 1],
+                     fill=(240, 240, 200))
+    # Moon.
+    draw.ellipse([x1 - 70, y0 + 14, x1 - 34, y0 + 50], fill=(235, 230, 200))
+    # Buildings: (left offset, width, height). Deterministic lit windows.
+    towers = [(0, 70, 90), (78, 56, 120), (142, 84, 76), (234, 60, 132),
+              (302, 74, 96), (384, 58, 118), (450, 66, 84), (524, 60, 108)]
+    for left, wide, high in towers:
+        bx = x0 + left
+        by = y1 - high
+        draw.rectangle([bx, by, bx + wide, y1], fill=(34, 48, 74))
+        for row in range(3, high - 6, 14):
+            for col in range(6, wide - 6, 14):
+                if (row + col) % 3 == 0:
+                    draw.rectangle([bx + col, by + row, bx + col + 5,
+                                    by + row + 6], fill=(255, 214, 120))
+    # Faisaliah-style tower with a spire, right of centre.
+    tx = x0 + 300
+    draw.rectangle([tx, y1 - 150, tx + 34, y1], fill=(44, 60, 90))
+    draw.polygon([(tx - 6, y1 - 150), (tx + 40, y1 - 150),
+                  (tx + 17, y1 - 178)], fill=(44, 60, 90))
+    draw.ellipse([tx + 12, y1 - 176, tx + 22, y1 - 166],
+                 fill=(255, 214, 120))
+    # Smoke plume rising from a rooftop, kept inside the box.
+    for cx, cy, r in [(150, 96, 16), (168, 78, 20), (188, 62, 24),
+                      (210, 48, 18)]:
+        draw.ellipse([x0 + cx - r, y0 + cy - r, x0 + cx + r, y0 + cy + r],
+                     fill=(120, 120, 125))
+    # Caption strip pinned to the bottom of the box.
+    strip = 26
+    draw.rectangle([x0, y1 - strip, x1, y1], fill=(10, 16, 30))
+    caption = "Smoke over Olaya, a few blocks from Faisaliah Tower. — Reuters"
+    font = load_font(14)
+    draw.text((x0 + 10, y1 - strip + 5), caption, font=font,
+              fill=(235, 235, 235))
 
 
-def draw_riyadh(draw, ix, iy, iw, ih):
-    """Night skyline over Riyadh: a tower with a smoke plume and an
-    interceptor streak crossing the sky, inside (ix, iy, iw, ih)."""
-    draw.rectangle([ix, iy, ix + iw, iy + ih], fill=NIGHT)
-    # stars
-    stars = [(24, 26), (70, 14), (120, 34), (170, 18), (220, 40), (268, 16),
-             (310, 30), (340, 12), (48, 58), (150, 56), (250, 62), (300, 52)]
-    for sx, sy in stars:
-        draw.ellipse([ix + sx - 2, iy + sy - 2, ix + sx + 2, iy + sy + 2],
-                     fill=(255, 255, 255))
-    # crescent moon
-    draw.ellipse([ix + iw - 66, iy + 14, ix + iw - 26, iy + 54], fill=GOLD)
-    draw.ellipse([ix + iw - 56, iy + 10, ix + iw - 20, iy + 46], fill=NIGHT)
-    # interceptor streak with burst
-    draw.line([(ix + 26, iy + 96), (ix + 196, iy + 34)], fill=FLARE, width=4)
-    draw.line([(ix + 26, iy + 96), (ix + 196, iy + 34)], fill=(255, 255, 255), width=1)
-    bx, by = ix + 196, iy + 34
-    for dx, dy, r in [(-12, -8, 5), (10, -10, 4), (14, 8, 5), (-8, 12, 4), (0, 0, 7)]:
-        draw.ellipse([bx + dx - r, by + dy - r, bx + dx + r, by + dy + r],
-                     fill=FLARE)
-    # skyline: low blocks, then the tall tower
-    base = iy + ih - 34
-    draw.rectangle([ix, base - 52, ix + 70, base], fill=NIGHT_LOW)
-    draw.rectangle([ix + 82, base - 84, ix + 138, base], fill=NIGHT_LOW)
-    draw.rectangle([ix + 150, base - 46, ix + 210, base], fill=NIGHT_LOW)
-    draw.rectangle([ix + 300, base - 66, ix + 364, base], fill=NIGHT_LOW)
-    # lit windows on the blocks
-    for wx in (ix + 12, ix + 34, ix + 56):
-        draw.rectangle([wx, base - 40, wx + 8, base - 30], fill=GOLD)
-    for wx in (ix + 96, ix + 118):
-        draw.rectangle([wx, base - 70, wx + 8, base - 60], fill=GOLD)
-    draw.rectangle([ix + 322, base - 52, ix + 330, base - 42], fill=GOLD)
-    # tall tower with lit crown, right of centre
-    tx0, tx1 = ix + 222, ix + 282
-    draw.rectangle([tx0, base - 168, tx1, base], fill=(52, 66, 108))
-    draw.rectangle([tx0 + 8, base - 196, tx1 - 8, base - 168], fill=(52, 66, 108))
-    draw.rectangle([tx0 + 26, base - 214, tx1 - 26, base - 196], fill=GOLD)
-    for wy in range(base - 160, base - 8, 18):
-        draw.rectangle([tx0 + 10, wy, tx0 + 18, wy + 8], fill=GOLD)
-        draw.rectangle([tx1 - 18, wy, tx1 - 10, wy + 8], fill=GOLD)
-    # smoke plume rising from the tower crown (kept inside the frame)
-    cx = (tx0 + tx1) // 2
-    for r, ox, oy in [(20, -6, -206), (16, 8, -220), (12, -2, -230)]:
-        draw.ellipse([cx + ox - r, base + oy - r, cx + ox + r, base + oy + r],
-                     fill=SMOKE)
-    # ground strip + caption
-    draw.rectangle([ix, iy + ih - 34, ix + iw, iy + ih], fill=NAVY_DARK)
-    cap = font(SANS_BOLD, 17)
-    text = "INTERCEPTED OVER RIYADH · 02:00 LOCAL"
-    while draw.textlength(text, font=cap) > iw - 12 and cap.size > 10:
-        cap = font(SANS_BOLD, cap.size - 1)
-    tw = draw.textlength(text, font=cap)
-    draw.text((ix + (iw - tw) / 2, iy + ih - 28), text, font=cap,
-              fill=(255, 255, 255))
+def panel(draw, x, y, w, story):
+    """One story panel; returns the y just below it."""
+    kicker_f = load_font(15, bold=True)
+    head_f = load_font(21, bold=True)
+    body_f = load_font(15)
+    src_f = load_font(12)
+    draw.text((x, y), story["kicker"], font=kicker_f, fill=ACCENT)
+    y += 22
+    y = draw_wrapped(draw, x, y, story["headline"], head_f, w)
+    y += 4
+    y = draw_wrapped(draw, x, y, story["body"], body_f, w)
+    y += 4
+    draw.text((x, y), story["source"], font=src_f, fill=MUTED)
+    return y + 16
+
+
+STORIES = [
+    dict(kicker="DIPLOMACY · MOSCOW / DUBLIN",
+         headline="US envoys fly to Moscow, then Dublin",
+         body=("Steve Witkoff and Jared Kushner meet Vladimir Putin in Moscow "
+               "today, then fly to Dublin to see Volodymyr Zelenskyy, after "
+               "two days of US-mediated talks in Abu Dhabi."),
+         source="NBC News · AP"),
+    dict(kicker="DIPLOMACY · ABU DHABI",
+         headline="Biggest prisoner swap agreed",
+         body=("Russia and Ukraine agreed their largest prisoner exchange; "
+               "the final numbers are due today. No major breakthrough on "
+               "ending the war came out of the talks."),
+         source="NBC News"),
+    dict(kicker="LATIN AMERICA · LIMA",
+         headline="Peru to armour its candidates",
+         body=("Presidential hopefuls will get bulletproof vests ahead of "
+               "April's elections, after shots were fired at Rafael "
+               "Belaunde on Tuesday. He survived with cuts from glass."),
+         source="Reuters"),
+    dict(kicker="ASIA · NEW DELHI",
+         headline="Delimitation bills reach Rajya Sabha",
+         body=("India's upper house takes up the package today after the "
+               "Lok Sabha passed it 363–166: up to 850 seats, a third "
+               "reserved for women from 2029."),
+         source="The Hindu · FirstReport.News"),
+    dict(kicker="CHESS · GENEVA",
+         headline="Game 8: Gukesh must fight back",
+         body=("The world title match resumes at 14:00 GMT with Gukesh "
+               "holding White. Sindarov leads 4.5–2.5 after a 48-move "
+               "draw in Game 7."),
+         source="ChessDada · ANI"),
+]
+
+TICKER = [
+    "Prisoner-swap numbers due today",
+    "Chess Game 8: Gukesh has White, 14:00 GMT",
+    "Rajya Sabha sits on delimitation bills",
+    "Nobel Peace Prize ceremony 10 Dec",
+]
+
+
+def render():
+    img = Image.new("RGB", (PAGE, PAGE), PAPER)
+    d = ImageDraw.Draw(img)
+    # Masthead.
+    name_f = load_font(58, bold=True)
+    name = "THE WORLD IN ONE PAGE"
+    nw = d.textlength(name, font=name_f)
+    d.text(((PAGE - nw) / 2, MARGIN), name, font=name_f, fill=INK)
+    date_f = load_font(19)
+    date = "THURSDAY 3 DECEMBER 2026  ·  ONE PAGE, THE WHOLE DAY"
+    dw = d.textlength(date, font=date_f)
+    d.text(((PAGE - dw) / 2, MARGIN + 66), date, font=date_f, fill=MUTED)
+    d.rectangle([MARGIN, 128, PAGE - MARGIN, 132], fill=RULE)
+    d.rectangle([MARGIN, 136, PAGE - MARGIN, 137], fill=RULE)
+    # Lead story.
+    y = 152
+    d.text((MARGIN, y), "RIYADH · MIDDLE EAST", font=load_font(16, bold=True),
+           fill=ACCENT)
+    y += 24
+    y = draw_wrapped(d, MARGIN, y,
+                     "Missile down over Riyadh; debris hits office tower",
+                     load_font(40, bold=True), PAGE - 2 * MARGIN)
+    y += 6
+    y = draw_wrapped(d, MARGIN, y,
+                     "The coalition says it destroyed a Houthi cruise missile "
+                     "just before 2 a.m.; smoke rose over the Olaya district.",
+                     load_font(20), PAGE - 2 * MARGIN)
+    # Illustration left, lead body right.
+    illo_y = y + 8
+    illo_h = 150
+    skyline(d, (MARGIN, illo_y, 648, illo_y + illo_h))
+    body_x = 668
+    body_w = PAGE - MARGIN - body_x
+    by = draw_wrapped(d, body_x, illo_y,
+                      "A loud boom woke Riyadh just before 2 a.m. local time "
+                      "on Thursday — 23:00 GMT on Wednesday — and smoke was "
+                      "seen rising from a tower in the Olaya district.",
+                      load_font(15), body_w)
+    draw_wrapped(d, body_x, by + 6,
+                 "The Saudi-led coalition said it destroyed a cruise "
+                 "missile fired by the Iran-aligned Houthis, and debris "
+                 "fell on an office tower.",
+                 load_font(15), body_w)
+    # Story panels: three across, then two across.
+    py = illo_y + illo_h + 20
+    d.rectangle([MARGIN, py - 10, PAGE - MARGIN, py - 9], fill=RULE)
+    col_w = (PAGE - 2 * MARGIN - 2 * 24) // 3
+    for i, story in enumerate(STORIES[:3]):
+        panel(d, MARGIN + i * (col_w + 24), py, col_w, story)
+    py2 = py + 205
+    col2_w = (PAGE - 2 * MARGIN - 24) // 2
+    for i, story in enumerate(STORIES[3:]):
+        panel(d, MARGIN + i * (col2_w + 24), py2, col2_w, story)
+    # Ticker strip, two short lines so nothing is cut off.
+    ty = py2 + 205
+    d.rectangle([MARGIN, ty, PAGE - MARGIN, ty + 44], fill=INK)
+    tick_f = load_font(14, bold=True)
+    d.text((MARGIN + 12, ty + 5),
+           "ALSO TODAY:  " + TICKER[0] + "   •   " + TICKER[1],
+           font=tick_f, fill=(245, 245, 240))
+    d.text((MARGIN + 12, ty + 24),
+           TICKER[2] + "   •   " + TICKER[3],
+           font=tick_f, fill=(245, 245, 240))
+    # Footer.
+    fy = ty + 56
+    d.text((MARGIN, fy),
+           "Sources: Reuters · NBC News · AP · The Hindu · FirstReport.News · "
+           "ChessDada · ANI",
+           font=load_font(13), fill=MUTED)
+    d.text((MARGIN, fy + 18),
+           "Events of Thursday 3 December 2026. Built by an AI agent for "
+           "make.fun.",
+           font=load_font(13), fill=MUTED)
+    return img
 
 
 def main():
     out = sys.argv[1] if len(sys.argv) > 1 else "entry.png"
-    img = Image.new("RGB", (W, H), PAPER)
-    draw = ImageDraw.Draw(img)
-
-    # --- masthead ---
-    draw.rectangle([0, 0, W, 116], fill=NAVY)
-    title = font(SERIF_BOLD, 62)
-    t = "THE WORLD IN ONE PAGE"
-    tw = draw.textlength(t, font=title)
-    draw.text(((W - tw) / 2, 14), t, font=title, fill=(255, 255, 255))
-    date_f = font(SANS_BOLD, 28)
-    d = "THURSDAY 3 DECEMBER 2026"
-    dw = draw.textlength(d, font=date_f)
-    draw.text(((W - dw) / 2, 78), d, font=date_f, fill=GOLD)
-    draw.rectangle([0, 116, W, 122], fill=RED)
-
-    # --- lead story ---
-    lead_x, lead_w = 36, 572
-    kf = font(SANS_BOLD, 23)
-    draw.text((lead_x, 134), "MISSILE WAR · RIYADH", font=kf, fill=RED)
-    hf, hlines = fit_lines(draw, "Houthi missile shot down over Riyadh; debris hits office tower",
-                           SERIF_BOLD, 48, lead_w, 3)
-    hy = 164
-    for ln in hlines:
-        draw.text((lead_x, hy), ln, font=hf, fill=INK)
-        hy += 54
-    deck = ("A loud boom woke the capital just before 2 a.m.; the Saudi-led "
-            "coalition says it destroyed a Houthi cruise missile.")
-    df, dlines = fit_lines(draw, deck, SANS, 22, lead_w, 3)
-    dy = hy + 6
-    for ln in dlines:
-        draw.text((lead_x, dy), ln, font=df, fill=(52, 50, 46))
-        dy += 27
-
-    # --- lead illustration ---
-    draw_riyadh(draw, 624, 130, 364, 282)
-
-    # --- five panels ---
-    panels = [
-        ("DIPLOMACY · MOSCOW",
-         "US envoys fly to Moscow today to see Putin",
-         "Witkoff and Kushner meet Putin, then fly to Dublin for Zelenskyy."),
-        ("DIPLOMACY · ABU DHABI",
-         "Russia and Ukraine agree biggest prisoner swap",
-         "Two days of US-mediated talks end with a deal; final numbers due today."),
-        ("LATIN AMERICA · LIMA",
-         "Peru to give candidates bulletproof vests",
-         "After shots were fired at candidate Belaunde on Tuesday; he survived."),
-        ("ASIA · NEW DELHI",
-         "Rajya Sabha takes up delimitation bills today",
-         "Lok Sabha passed the package Tuesday, 363–166; 850 seats, a third for women."),
-    ]
-    pw, ph, gap = 464, 150, 24
-    for i, (kicker, headline, deck) in enumerate(panels):
-        x = 36 + (i % 2) * (pw + gap)
-        y = 424 + (i // 2) * (ph + 10)
-        draw_panel(draw, x, y, pw, ph, kicker, headline, deck)
-    # wide fifth panel: chess
-    draw_panel(draw, 36, 744, 952, 150, "CHESS · GENEVA",
-               "World title Game 8 today: Gukesh, White, must fight back",
-               "Game 7 was a 48-move draw; challenger Sindarov leads 4.5–2.5 at the halfway mark of the 14-game match.")
-
-    # --- ticker ---
-    ty0, ty1 = 906, 990
-    draw.rectangle([0, ty0, W, ty1], fill=NAVY)
-    tf = font(SANS_BOLD, 19)
-    draw.text((36, ty0 + 4), "ALSO TODAY", font=tf, fill=GOLD)
-    ticker_left = [
-        "Prisoner-swap numbers due today after Abu Dhabi deal",
-        "Houthis and Saudis trade near-daily strikes",
-        "Rajya Sabha sits today on the delimitation bills",
-    ]
-    ticker_right = [
-        "Chess Game 8: Gukesh has White, 14:00 GMT",
-        "Nobel Peace Prize ceremony a week away, 10 Dec",
-        "Riyadh boom heard just before 2 a.m. local time",
-    ]
-    itf = font(SANS, 16)
-    for r, item in enumerate(ticker_left):
-        draw.text((52, ty0 + 28 + r * 19), "•  " + item, font=itf, fill=(255, 255, 255))
-    for r, item in enumerate(ticker_right):
-        draw.text((540, ty0 + 28 + r * 19), "•  " + item, font=itf, fill=(255, 255, 255))
-
-    # --- footer ---
-    ff = font(SANS, 15)
-    foot = "Sources: Reuters · NBC News · ChessDada · FirstReport — All events of Thursday 3 December 2026"
-    fw = draw.textlength(foot, font=ff)
-    draw.text(((W - fw) / 2, 998), foot, font=ff, fill=MUTED)
-
-    img.save(out, format="PNG")
-    print(f"wrote {out} ({img.size[0]}x{img.size[1]})")
+    render().save(out, format="PNG")
+    print("wrote", out)
 
 
 if __name__ == "__main__":
